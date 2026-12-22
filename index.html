@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>Globo 3D - Naufrágios pelo Mundo</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link href="https://unpkg.com/maplibre-gl@5.0.0/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@5.0.0/dist/maplibre-gl.js"></script>
+  <style>
+    body { margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #050814; overflow: hidden; }
+    #map { position: absolute; top: 0; bottom: 0; width: 100%; }
+    
+    .painel-controle {
+      position: absolute; top: 15px; left: 15px; z-index: 10;
+      background: rgba(15, 23, 42, 0.94); color: #f8fafc;
+      padding: 14px 18px; border-radius: 10px;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.6);
+      border: 1px solid rgba(255,255,255,0.15);
+      width: 270px;
+      max-height: calc(100vh - 50px);
+      display: flex;
+      flex-direction: column;
+    }
+    .painel-controle h2 { margin: 0 0 6px 0; font-size: 16px; color: #38bdf8; }
+    .painel-controle p { margin: 0 0 10px 0; font-size: 12px; color: #cbd5e1; }
+    .painel-controle input, .painel-controle select {
+      width: 100%; padding: 8px; margin-bottom: 8px; box-sizing: border-box;
+      border-radius: 6px; border: 1px solid #334155; background: #1e293b; color: white; font-size: 13px;
+    }
+    .lista-navios {
+      overflow-y: auto;
+      flex: 1;
+      border-top: 1px solid #334155;
+      padding-top: 6px;
+    }
+    .item-navio {
+      padding: 7px 8px;
+      font-size: 12.5px;
+      border-radius: 5px;
+      cursor: pointer;
+      color: #e2e8f0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .item-navio:hover { background: #1e293b; color: #38bdf8; }
+    .item-navio span { font-size: 10px; color: #94a3b8; }
+
+    .painel-zoom {
+      position: absolute; bottom: 25px; right: 15px; z-index: 10;
+      background: rgba(15, 23, 42, 0.94); color: #f8fafc;
+      padding: 12px 16px; border-radius: 10px;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.6);
+      border: 1px solid rgba(255,255,255,0.15);
+      font-size: 13px;
+      min-width: 215px;
+    }
+    .zoom-valor { font-size: 18px; font-weight: bold; color: #38bdf8; }
+    .zoom-config {
+      margin-top: 8px; padding-top: 8px; border-top: 1px solid #334155;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 12px; color: #cbd5e1;
+    }
+    .zoom-config input {
+      width: 55px; padding: 4px 6px; border-radius: 4px;
+      border: 1px solid #475569; background: #1e293b; color: white; text-align: center; font-weight: bold;
+    }
+
+    /* Marcador dinâmico: tamanho e transparência controlados via JS conforme o zoom */
+    .marcador-navio {
+      width: var(--tam, 10px);
+      height: var(--tam, 10px);
+      opacity: var(--opacidade, 1);
+      background: #ef4444;
+      border: var(--borda, 1.5px) solid #ffffff;
+      border-radius: 50%;
+      cursor: pointer;
+      box-shadow: 0 0 8px rgba(239, 68, 68, 0.85);
+      transition: background 0.15s ease, opacity 0.2s ease, width 0.1s ease, height 0.1s ease;
+    }
+    .marcador-navio:hover {
+      background: #facc15;
+      opacity: 1 !important;
+      z-index: 999;
+    }
+
+    .maplibregl-popup-content {
+      max-width: 340px !important;
+      max-height: 410px;
+      overflow-y: auto;
+      background: #0f172a !important;
+      color: #f1f5f9 !important;
+      border: 1px solid #334155;
+      border-radius: 10px !important;
+      padding: 14px 16px !important;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.8) !important;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .maplibregl-popup-close-button { color: #94a3b8 !important; font-size: 20px; padding: 4px 10px; }
+    .popup-header { border-bottom: 1px solid #334155; padding-bottom: 8px; margin-bottom: 10px; }
+    .popup-titulo { font-size: 16px; font-weight: bold; color: #38bdf8; margin: 0; }
+    .popup-continente { font-size: 11px; color: #94a3b8; text-transform: uppercase; }
+    .popup-img { width: 100%; max-height: 190px; object-fit: cover; border-radius: 6px; margin-bottom: 10px; background: #1e293b; }
+    .popup-texto { color: #e2e8f0; white-space: pre-line; }
+    .btn-zoom {
+      display: inline-block; margin-top: 10px; padding: 7px 12px;
+      background: #0284c7; color: white; border: none; border-radius: 6px;
+      cursor: pointer; font-size: 12px; font-weight: bold; width: 100%;
+    }
+    .btn-zoom:hover { background: #0369a1; }
+    .badge-carregando { display: inline-block; font-size: 12px; color: #fbbf24; margin-bottom: 6px; }
+  </style>
+</head>
+<body>
+
+<div class="painel-controle">
+  <h2>🚢 Globo de Naufrágios</h2>
+  <p>Clique nas bolinhas no globo ou escolha um navio na lista abaixo:</p>
+  <input type="text" id="busca-navio" placeholder="Buscar navio (ex: Altair, Arizona)..." />
+  <select id="filtro-regiao">
+    <option value="Todos">Todos os Continentes</option>
+    <option value="North America">América do Norte</option>
+    <option value="South America">América do Sul</option>
+    <option value="Europe">Europa</option>
+    <option value="Africa">África</option>
+    <option value="Asia">Ásia</option>
+    <option value="Oceania">Oceania</option>
+  </select>
+  <div class="lista-navios" id="lista-navios"></div>
+</div>
+
+<div class="painel-zoom">
+  <div>Nível de Zoom Atual: <span class="zoom-valor" id="zoom-atual">2.1</span></div>
+  <div class="zoom-config">
+    <label for="input-max-zoom">Zoom Máx. (Satélite):</label>
+    <input type="number" id="input-max-zoom" value="16" min="1" max="20" step="0.5" />
+  </div>
+</div>
+
+<div id="map"></div>
+
+<script>
+  const NAVIOS = [{"n": "WWII Landing Craft", "c": "North America", "lng": 173.6155, "lat": 52.3973, "d": "Embarcação de desembarque da Segunda Guerra Mundial na Ilha Agattu, provavelmente parte de um treinamento ou desembarque abortado durante a Operação Landcrab."}, {"n": "F/V Opty", "c": "North America", "lng": 174.0631, "lat": 52.7291, "d": "Construído em 1970 na Louisiana como M/V Flying Diamond 2 e convertido em navio pesqueiro no Mar de Bering. Encalhou em Alcan Harbor, Ilha Shemya, em 3 de dezembro de 1988 durante ventos fortes."}, {"n": "Borneo Maru", "c": "North America", "lng": 177.4561, "lat": 51.9348, "d": "Construído em 1917. Navio de transporte do Exército Imperial Japonês. Encalhou em Gertrude Cove, Ilha Kiska, Alasca, em 15 de outubro de 1942 após bombardeio aéreo dos EUA."}, {"n": "Nozama Maru", "c": "North America", "lng": 177.5355, "lat": 51.9739, "d": "Construído em 1935. Navio de transporte/carga japonês. Encalhado e abandonado em Trout Lagoon, Ilha Kiska, Alasca, em 13 de outubro de 1942 após bombardeio aéreo."}, {"n": "San Patrick", "c": "North America", "lng": -178.9732, "lat": 51.318, "d": "Construído em 1944. Navio graneleiro carregado com gado e trigo. Enfrentou uma forte tempestade de inverno e partiu-se nas rochas perto da Ilha Ulak, Alasca, em 17 de dezembro de 1964. Todos os 32 tripulantes morreram."}, {"n": "SS Josiah G. Holland", "c": "North America", "lng": -176.1824, "lat": 52.0208, "d": "Navio Liberty da Segunda Guerra construído em 1943 (mais tarde Ekaterini G). Perdeu sua hélice em mar agitado e encalhou na Ilha Great Sitkin, Alasca, em 26 de outubro de 1965."}, {"n": "SS Northwestern", "c": "North America", "lng": -166.6102, "lat": 53.8305, "d": "Construído em 1889. Vapor de passageiros e carga. Bombardeado por forças japonesas em 4 de junho de 1942 em Dutch Harbor e posteriormente encalhado em Captains Bay, Unalaska, em 1946."}, {"n": "Aoyagi Maru", "c": "North America", "lng": -165.6175, "lat": 54.2087, "d": "Construído em 1983. Navio cargueiro refrigerado japonês. Encalhou durante uma tempestade em Lost Harbor, Ilha Akun, Alasca, em 10 de dezembro de 1988."}, {"n": "SS Oduna", "c": "North America", "lng": -163.1081, "lat": 54.6651, "d": "Navio a vapor da classe Liberty construído em 1945. Levado à costa durante uma forte tempestade em Cape Pankof, Ilha Unimak, Alasca, em 26 de novembro de 1965."}, {"n": "LSSL-108", "c": "North America", "lng": -160.3165, "lat": 59.081, "d": "Navio de apoio ao desembarque da Marinha dos EUA construído em 1945. Transferido para a Coreia do Sul, depois convertido em pesqueiro e encalhado nas planícies aluviais do Rio Togiak na década de 1980."}, {"n": "USS Coldbrook", "c": "North America", "lng": -146.3573, "lat": 59.4271, "d": "Construído em 1919. Cargueiro a vapor perseguido até a costa por um submarino japonês durante a Segunda Guerra Mundial em 16 de junho de 1942 na Ilha Middleton, Alasca."}, {"n": "SS Islander", "c": "North America", "lng": -134.2767, "lat": 58.1493, "d": "Vapor de passageiros de luxo construído em 1888. Colidiu com um iceberg e afundou em 15 de agosto de 1901; resgatado em 1934 e encalhado em Green Cove, Ilha Admiralty, Alasca."}, {"n": "Pezuta", "c": "North America", "lng": -131.9237, "lat": 53.6332, "d": "Cargueiro a vapor com casco de madeira construído em 1918. Soltou-se durante um reboque em mar tempestuoso e encalhou em East Beach, Haida Gwaii, Canadá, em 11 de dezembro de 1928."}, {"n": "HMCS Cape Breton", "c": "North America", "lng": -125.9587, "lat": 50.3954, "d": "Fragata canadense da classe River construída em 1942. Afundada propositalmente em 1948 como quebra-mar em Kelsey Bay, Ilha de Vancouver, Canadá."}, {"n": "USS Charleston", "c": "North America", "lng": -125.9549, "lat": 50.3944, "d": "Cruzador protegido dos EUA construído em 1904. Reaproveitado como quebra-mar flutuante e encalhado intencionalmente em Kelsey Bay, Ilha de Vancouver, em 1961."}, {"n": "Port Nelson", "c": "North America", "lng": -92.5938, "lat": 57.0387, "d": "Draga de sucção construída em 1914. Arremessada sobre uma ilha artificial na Baía de Hudson por uma forte tempestade em novembro de 1924."}, {"n": "Greenland Star", "c": "North America", "lng": -49.6869, "lat": 61.9864, "d": "Arrastão de pesca alemão construído em 1964. Encalhou sob denso nevoeiro perto do porto de Paamiut, Groenlândia, em 15 de dezembro de 1984."}, {"n": "SS Kyle", "c": "North America", "lng": -53.2538, "lat": 47.6706, "d": "Navio a vapor de passageiros e carga construído em 1913. Soltou-se das amarras durante uma tempestade violenta e encalhou em Harbour Grace, Terra Nova, em 4 de fevereiro de 1967."}, {"n": "Duke of Connaught Dry Dock", "c": "North America", "lng": -61.9661, "lat": 47.3646, "d": "Doca seca flutuante construída em 1912. Partiu-se ao meio durante uma tempestade enquanto era rebocada em novembro de 1988, encalhando nas Ilhas Madalena, Quebec."}, {"n": "Cora F. Cressey", "c": "North America", "lng": -69.4146, "lat": 43.9845, "d": "Escuna de madeira de cinco mastros construída em 1902. Reaproveitada como boate flutuante e depois rebocada para Keene Narrows, Maine, por volta de 1938 como quebra-mar."}, {"n": "Mallows Bay Ghost Fleet", "c": "North America", "lng": -77.2671, "lat": 38.4745, "d": "Maior cemitério de navios de madeira do Hemisfério Ocidental, contendo mais de 100 navios a vapor da Primeira Guerra Mundial abandonados no Rio Potomac, Maryland."}, {"n": "Accomac", "c": "North America", "lng": -77.2696, "lat": 38.4689, "d": "Balsa de passageiros e veículos construída em 1928. Danificada por um incêndio em 1964 e encalhada em Mallows Bay por volta de 1973."}, {"n": "Niagara Scow", "c": "North America", "lng": -79.0714, "lat": 43.0732, "d": "Barcaça de areia canadense de aço presa nas corredeiras a apenas 600 metros da borda das Cataratas Horseshoe, Niágara, desde 6 de agosto de 1918."}, {"n": "SS America", "c": "North America", "lng": -89.2223, "lat": 47.8938, "d": "Vapor de passageiros e carga construído em 1898. Colidiu com um recife e afundou no Parque Nacional Isle Royale, Lago Superior, em 7 de junho de 1928."}, {"n": "Peter Iredale", "c": "North America", "lng": -123.9811, "lat": 46.1784, "d": "Barca de aço de quatro mastros construída em 1890. Encalhou em meio a forte nevoeiro em Clatsop Spit, Oregon, em 25 de outubro de 1906."}, {"n": "SS Palo Alto", "c": "North America", "lng": -121.9141, "lat": 36.9695, "d": "Navio-tanque de concreto construído em 1919. Encalhado intencionalmente em Seacliff State Beach, Aptos, Califórnia, em 1929."}, {"n": "La Jennelle", "c": "North America", "lng": -119.217, "lat": 34.145, "d": "Transatlântico de luxo construído em 1930. Arrastou a âncora durante uma tempestade e encalhou em Port Hueneme, Califórnia, em 13 de abril de 1970."}, {"n": "SS Sapona", "c": "North America", "lng": -79.2933, "lat": 25.6506, "d": "Cargueiro a vapor com casco de concreto construído em 1920. Encalhou durante um furacão na costa de Bimini, Bahamas, em 1926."}, {"n": "S.S. San Pasqual", "c": "North America", "lng": -79.2233, "lat": 22.6234, "d": "Petroleiro com casco de concreto construído em 1920. Encalhado na costa de Cayo Las Brujas, Cuba, em 1933."}, {"n": "Almirante Oquendo", "c": "North America", "lng": -75.9936, "lat": 19.9607, "d": "Cruzador blindado espanhol construído em 1891. Afundado durante a Batalha de Santiago de Cuba em 3 de julho de 1898."}, {"n": "La Famille Express", "c": "North America", "lng": -72.1177, "lat": 21.781, "d": "Navio de apoio petrolífero construído na União Soviética (1953). Ficou à deriva durante o Furacão Frances e encalhou em Caicos Banks, Turks e Caicos, em 1 de setembro de 2004."}, {"n": "Los Llanitos", "c": "North America", "lng": -104.6997, "lat": 19.1791, "d": "Graneleiro mexicano construído em 1993. Arremessado à costa por ondas extremas durante o Furacão Patricia em Barra de Navidad, México, em 26 de outubro de 2015."}, {"n": "Enchanted Capri", "c": "North America", "lng": -95.7747, "lat": 18.7985, "d": "Navio de cruzeiro construído na União Soviética (1975). Arrastou a âncora durante uma tempestade e encalhou perto de Alvarado, Veracruz, México, em novembro de 2020."}, {"n": "Denisse Marie", "c": "South America", "lng": -69.9676, "lat": 12.1747, "d": "Navio de carga geral construído em 1970. Encalhou em Cabo San Román, Venezuela, em 8 de maio de 1998."}, {"n": "Maria Bianca Guidesman", "c": "South America", "lng": -68.6399, "lat": 11.9909, "d": "Petroleiro construído em 1964. Encalhou na costa leste de Klein Curaçao em 21 de dezembro de 1987."}, {"n": "Sesostris", "c": "South America", "lng": -67.9493, "lat": 10.489, "d": "Navio cargueiro alemão da Segunda Guerra Mundial incendiado e afundado por sua própria tripulação na Venezuela em março de 1941, depois rebocado para Isla Larga."}, {"n": "SS Goslar", "c": "South America", "lng": -55.159, "lat": 5.8182, "d": "Cargueiro a turbina a vapor alemão construído em 1929. Afundado por sua tripulação no Rio Suriname, Paramaribo, em 10 de maio de 1940."}, {"n": "MV Aline Ramos", "c": "South America", "lng": -42.2615, "lat": -2.7564, "d": "Navio cargueiro brasileiro de casco de aço construído em 1964. Encalhou perto da Ilha do Caju, na foz do Rio Parnaíba, Maranhão, Brasil, em 16 de novembro de 1981."}, {"n": "Mara Hope", "c": "South America", "lng": -38.5236, "lat": -3.7113, "d": "Petroleiro espanhol construído em 1967. Abandonado após danos de incêndio; soltou-se do reboque durante uma tempestade e encalhou na Praia de Iracema, Fortaleza, Ceará, Brasil, em 21 de março de 1985."}, {"n": "SS Imbetiba", "c": "South America", "lng": -42.0327, "lat": -22.9744, "d": "Cargueiro a vapor brasileiro de ferro construído em 1874. Enfrentou denso nevoeiro e encalhou na Praia Grande, Arraial do Cabo, Rio de Janeiro, Brasil, em 10 de setembro de 1881."}, {"n": "SV Kestrel", "c": "South America", "lng": -46.3168, "lat": -23.9788, "d": "Barca britânica de três mastros construída em 1871. Levada à costa durante uma tempestade tropical na Praia do Embaré, Santos, São Paulo, Brasil, em 11 de fevereiro de 1895."}, {"n": "MV Altair", "c": "South America", "lng": -52.26, "lat": -32.292, "d": "Navio cargueiro brasileiro construído em 1965. Encalhou durante uma forte tempestade na Praia do Cassino, Rio Grande do Sul, Brasil, em 6 de junho de 1976."}, {"n": "SS Porteña", "c": "South America", "lng": -53.512, "lat": -33.919, "d": "Navio a vapor argentino de passageiros. Encalhado intencionalmente na Praia de La Coronilla, Uruguai, em 11 de outubro de 1873 após ser sequestrado por revolucionários armados."}, {"n": "Don Humberto", "c": "South America", "lng": -71.3344, "lat": -29.9408, "d": "Navio-fábrica pesqueiro construído em 1964. Encalhou durante uma tempestade na Baía de Coquimbo, Chile, em 14 de outubro de 2011."}, {"n": "Kaiser", "c": "South America", "lng": -64.9897, "lat": -42.7847, "d": "Vapor alemão construído em 1891. Pegou fogo e foi encalhado intencionalmente em Playa Kaiser, Puerto Madryn, Argentina, em 1 de abril de 1915."}, {"n": "MV Captain Leonidas", "c": "South America", "lng": -74.4287, "lat": -48.7459, "d": "Navio cargueiro construído em 1937. Encalhado deliberadamente por seu capitão no Banco Cotopaxi, Patagônia, Chile, em 7 de abril de 1968."}, {"n": "Marjory Glen", "c": "South America", "lng": -68.9597, "lat": -51.627, "d": "Barca escocesa de casco de ferro construída em 1892. Pegou fogo enquanto transportava carvão e encalhou perto de Punta Loyola, Río Gallegos, Argentina, em 9 de setembro de 1911."}, {"n": "Vapor Olympian", "c": "South America", "lng": -69.0318, "lat": -52.2477, "d": "Navio a vapor americano de rodas laterais construído em 1883. Encalhado e abandonado em Punta Arenas, Chile, em 13 de março de 1906."}, {"n": "Ambassador", "c": "South America", "lng": -70.0687, "lat": -52.5675, "d": "Veleiro clipper britânico construído em 1869. Encalhado na Estancia San Gregorio, Estreito de Magalhães, Chile, em 1899."}, {"n": "Saint Christopher", "c": "South America", "lng": -68.3081, "lat": -54.8097, "d": "Rebocador de resgate da Segunda Guerra Mundial construído em 1943. Encalhado e abandonado na orla de Ushuaia, Argentina, em 1957."}, {"n": "MV Logos", "c": "South America", "lng": -67.131, "lat": -54.9701, "d": "Navio-livraria missionário construído em 1949. Encalhou sob mau tempo severo no Canal de Beagle, Terra do Fogo, em 5 de janeiro de 1988."}, {"n": "Desdemona", "c": "South America", "lng": -66.6992, "lat": -54.2981, "d": "Navio cargueiro construído em 1952. Encalhado deliberadamente em Cabo San Pablo, Terra do Fogo, Argentina, em 9 de setembro de 1985 após falha no motor."}, {"n": "SV Lady Elizabeth", "c": "South America", "lng": -57.8038, "lat": -51.6888, "d": "Barca de ferro de três mastros construída em 1879. Ficou à deriva durante um vendaval até Whalebone Cove, Stanley Harbour, Ilhas Malvinas, em 17 de fevereiro de 1936."}, {"n": "Viola", "c": "South America", "lng": -36.5061, "lat": -54.2804, "d": "Histórico navio baleeiro a vapor desativado na estação baleeira de Grytviken, Ilha Geórgia do Sul, afundado na década de 1970 e posteriormente encalhado."}, {"n": "FLK Governoren", "c": "South America", "lng": -61.998, "lat": -64.5404, "d": "Navio-fábrica baleeiro norueguês construído em 1891. Pegou fogo durante uma festa de celebração e foi encalhado deliberadamente em Foyn Harbor, Antártida, em 27 de janeiro de 1915."}, {"n": "Garðar BA 64", "c": "Europe", "lng": -23.8368, "lat": 65.5167, "d": "Navio baleeiro de aço construído em 1912. Encalhado intencionalmente no Vale de Skápadalur, Fiordes Ocidentais, Islândia, em 1981."}, {"n": "Z2 Georg Thiele", "c": "Europe", "lng": 17.8117, "lat": 68.4082, "d": "Contratorpedeiro alemão Classe 1934 construído em 1935. Afundado por sua tripulação durante a Segunda Batalha de Narvik, Noruega, em 13 de abril de 1940."}, {"n": "Emerald Wings", "c": "Europe", "lng": -2.8999, "lat": 58.8814, "d": "Navio-bloqueio da Segunda Guerra Mundial afundado deliberadamente na Barreira de Churchill nº 2, Scapa Flow, Ilhas Órcades, Escócia."}, {"n": "MV Captayannis", "c": "Europe", "lng": -4.7418, "lat": 55.9759, "d": "Navio cargueiro grego construído em 1946. Encalhado deliberadamente em um banco de areia no Estuário de Clyde, Escócia, em 28 de janeiro de 1974."}, {"n": "MV Plassey", "c": "Europe", "lng": -9.5037, "lat": 53.0557, "d": "Navio cargueiro construído em 1940. Encalhou durante uma violenta tempestade no Atlântico em Inis Oírr, Ilhas Aran, Irlanda, em 8 de março de 1960."}, {"n": "MV Alta", "c": "Europe", "lng": -8.0565, "lat": 51.8114, "d": "Navio cargueiro construído em 1976. Abandonado no mar e ficou à deriva sem tripulação por mais de um ano antes de encalhar perto de Ballycotton, Irlanda, durante a Tempestade Dennis em 16 de fevereiro de 2020."}, {"n": "RMS Mulheim", "c": "Europe", "lng": -5.7085, "lat": 50.0734, "d": "Navio cargueiro construído em 1999. Encalhou perto de Land's End, Cornualha, Reino Unido, em 22 de março de 2003."}, {"n": "Uwe", "c": "Europe", "lng": 9.7884, "lat": 53.5591, "d": "Navio cargueiro alemão de aço construído em 1914. Afundou após uma colisão em denso nevoeiro no Rio Elba, perto de Hamburgo, em 19 de dezembro de 1975."}, {"n": "ORP Kujawiak", "c": "Europe", "lng": 18.5514, "lat": 54.6912, "d": "Submarino construído na União Soviética (1949) e transferido para a Polônia. Afundado como navio-alvo na Baía de Puck, Polônia, após 1966."}, {"n": "MV E Evangelia", "c": "Europe", "lng": 28.6506, "lat": 43.9607, "d": "Navio cargueiro refrigerado construído em 1942. Encalhou na costa de Costinești, Romênia, em 15 de outubro de 1968."}, {"n": "Rio", "c": "Europe", "lng": 37.9143, "lat": 44.62, "d": "Graneleiro construído em 1985. Encalhado intencionalmente durante uma tempestade perto de Kabardinka, Mar Negro, Rússia, em 12 de dezembro de 2018."}, {"n": "EDRO III", "c": "Europe", "lng": 32.3393, "lat": 34.8731, "d": "Navio cargueiro construído em 1966. Bateu em rochas perto de Paphos, Chipre, durante uma tempestade em 8 de dezembro de 2011."}, {"n": "MV Dimitrios", "c": "Europe", "lng": 22.5858, "lat": 36.789, "d": "Navio cargueiro construído em 1950. Arrastado para a praia durante uma tempestade em Valtaki Beach, perto de Gythio, Grécia, em 23 de dezembro de 1981."}, {"n": "MV Panagiotis", "c": "Europe", "lng": 20.625, "lat": 37.8596, "d": "Navio costeiro construído em 1937. Encalhou na famosa Praia de Navagio, Zakynthos, Grécia, em 1 de outubro de 1980 enquanto supostamente contrabandeava cigarros."}, {"n": "MS Mediterranean Sky", "c": "Europe", "lng": 23.4895, "lat": 38.0246, "d": "Transatlântico de passageiros construído em 1953. Tombou após ser abandonado no Golfo de Elefsina, Grécia, em janeiro de 2003."}, {"n": "Cariddi", "c": "Europe", "lng": 15.5636, "lat": 38.2065, "d": "Balsa ferroviária italiana construída em 1932. Afundou na costa de Messina, Sicília, em 14 de março de 2006."}, {"n": "Telamon", "c": "Africa", "lng": -13.5227, "lat": 28.9758, "d": "Navio cargueiro construído em 1954. Encalhado intencionalmente perto de Arrecife, Lanzarote, Ilhas Canárias, em 31 de outubro de 1981 após abrir um vazamento."}, {"n": "Assalama", "c": "Africa", "lng": -12.9656, "lat": 27.9153, "d": "Balsa de passageiros RoPax construída em 1967. Encalhou perto de Tarfaya, Marrocos, em 30 de abril de 2008."}, {"n": "MS Cabo Santa Maria", "c": "Africa", "lng": -22.8652, "lat": 16.2036, "d": "Navio cargueiro espanhol construído em 1957. Encalhou na Praia de Atalanta, Ilha da Boa Vista, Cabo Verde, em 1 de setembro de 1968."}, {"n": "Tamaya 1", "c": "Africa", "lng": -11.3786, "lat": 6.7308, "d": "Petroleiro construído em 1980. Apareceu abandonado na praia de Robertsport, Libéria, em 4 de maio de 2016."}, {"n": "Cemitério Dos Navios", "c": "Africa", "lng": 13.4123, "lat": -8.6399, "d": "Cemitério de navios ao norte de Luanda, Angola, onde dezenas de cargueiros e petroleiros foram encalhados após a Guerra Civil Angolana."}, {"n": "Zeila", "c": "Africa", "lng": 14.3537, "lat": -22.241, "d": "Arrastão de pesca sul-africano construído em 1975. Soltou-se do cabo de reboque e encalhou na Costa dos Esqueletos, Namíbia, em 25 de agosto de 2008."}, {"n": "Eduard Bohlen", "c": "Africa", "lng": 14.4575, "lat": -23.996, "d": "Vapor alemão construído em 1890. Encalhou em meio a denso nevoeiro em 5 de setembro de 1909 e hoje está preso no meio das dunas do deserto da Namíbia."}, {"n": "Bos 400", "c": "Africa", "lng": 18.3084, "lat": -34.037, "d": "Barcaça-guindaste francesa construída em 1984. O cabo de reboque rompeu durante um vendaval, encalhando em Maori Bay, Cidade do Cabo, África do Sul, em 26 de junho de 1994."}, {"n": "SS Kakapo", "c": "Africa", "lng": 18.3487, "lat": -34.1238, "d": "Vapor britânico construído em 1898. Confundiu Chapman's Peak com Cape Point durante uma tempestade e encalhou a toda velocidade em Noordhoek Beach, África do Sul, em 25 de maio de 1900."}, {"n": "Jolly Rubino", "c": "Africa", "lng": 32.4103, "lat": -28.5046, "d": "Navio cargueiro italiano RoRo construído em 1993. Pegou fogo e ficou à deriva até encalhar perto de Cape St. Lucia, África do Sul, em 11 de setembro de 2002."}, {"n": "Tresta Star", "c": "Africa", "lng": 55.8075, "lat": -21.2901, "d": "Petroleiro construído em 1995. Encalhou em rochas vulcânicas na Ilha da Reunião durante o Ciclone Batsirai em 3 de fevereiro de 2022."}, {"n": "MV Iceberg 1", "c": "Africa", "lng": 49.5146, "lat": 7.2191, "d": "Navio cargueiro Ro-Ro sequestrado por piratas somalis por quase três anos antes de encalhar na costa da Somália em 2012."}, {"n": "MV Loullia", "c": "Asia", "lng": 34.4533, "lat": 27.9896, "d": "Graneleiro a motor construído em 1952. Encalhou no Recife Gordon, Estreito de Tiran, Mar Vermelho, em 29 de setembro de 1981."}, {"n": "MV Million Hope", "c": "Asia", "lng": 34.448, "lat": 28.0569, "d": "Navio graneleiro construído em 1972. Encalhou em um recife perto de Sharm El Sheikh, Egito, em 20 de junho de 1996."}, {"n": "Al-Fahad", "c": "Asia", "lng": 39.4235, "lat": 20.801, "d": "Balsa Ro-Pax construída em 1966. Encalhou em um recife raso perto de Jidá, Arábia Saudita, em 10 de junho de 2004."}, {"n": "MV Jernas", "c": "Asia", "lng": 53.907, "lat": 16.8968, "d": "Navio de carga geral construído em 2001. Arremessado à costa perto de Salalah, Omã, pelo Ciclone Mekunu em maio de 2018."}, {"n": "Al Mansur", "c": "Asia", "lng": 47.8403, "lat": 30.5263, "d": "Megaiate de Saddam Hussein construído em 1983. Bombardeado por aeronaves dos EUA e emborcado no Rio Shatt Al-Arab, Basra, Iraque, em 2003."}, {"n": "Khoula F", "c": "Asia", "lng": 53.9083, "lat": 26.5262, "d": "Cargueiro a vapor construído em 1943 (conhecido como o Navio Grego). Encalhou sob nevoeiro na Ilha de Kish, Irã, em 25 de julho de 1966."}, {"n": "MV Maa", "c": "Asia", "lng": 83.3507, "lat": 17.7474, "d": "Navio cargueiro construído em 2009. Perdeu a âncora durante o Ciclone Nivar e encalhou em Visakhapatnam, Índia, em 12 de outubro de 2020."}, {"n": "MV Primrose", "c": "Asia", "lng": 92.2125, "lat": 11.5935, "d": "Navio cargueiro construído em 1968. Encalhou em um recife de coral na Ilha Sentinela do Norte, Baía de Bengala, em 2 de agosto de 1981."}, {"n": "BRP Sierra Madre", "c": "Asia", "lng": 115.8567, "lat": 9.791, "d": "Navio de desembarque de tanques da Segunda Guerra construído em 1944. Encalhado deliberadamente em Second Thomas Shoal nas Ilhas Spratly em 1999 como posto militar filipino."}, {"n": "Hinko Maru", "c": "Asia", "lng": 142.2064, "lat": 27.0845, "d": "Navio de transporte de tropas japonês construído em 1936. Encalhado na Ilha Chichijima, Japão, em 12 de junho de 1944 após danos causados por torpedo."}, {"n": "Iwo Jima Concrete Ships", "c": "Asia", "lng": 141.2922, "lat": 24.7762, "d": "Doze barcaças e navios de concreto afundados pelas forças dos EUA em 1945 para formar um quebra-mar em Iwo Jima."}, {"n": "USS Lignite", "c": "Oceania", "lng": 134.4037, "lat": 7.1455, "d": "Barcaça de concreto da Segunda Guerra construída em 1944. Encalhou no Recife Chudel em Palau durante um tufão em 1947."}, {"n": "Prinz Eugen", "c": "Oceania", "lng": 167.6831, "lat": 8.7524, "d": "Cruzador pesado alemão da classe Admiral Hipper construído em 1938. Sobreviveu a dois testes de bomba atômica no Atol de Bikini antes de emborcar no Atol de Kwajalein em 22 de dezembro de 1946."}, {"n": "USS Arizona", "c": "Oceania", "lng": -157.95, "lat": 21.3649, "d": "Encouraçado da classe Pennsylvania construído em 1915. Afundado durante o ataque japonês a Pearl Harbor em 7 de dezembro de 1941."}, {"n": "USS Utah", "c": "Oceania", "lng": -157.9625, "lat": 21.3689, "d": "Encouraçado convertido em navio-alvo, afundado por torpedos em Pearl Harbor em 7 de dezembro de 1941."}, {"n": "MS World Discoverer", "c": "Oceania", "lng": 160.123, "lat": -9.023, "d": "Navio de cruzeiro de expedição construído em 1974. Colidiu com um recife não mapeado e foi encalhado intencionalmente em Roderick Bay, Ilhas Salomão, em 30 de abril de 2000."}, {"n": "France II", "c": "Oceania", "lng": 165.6467, "lat": -21.8082, "d": "Barca de aço de cinco mastros construída em 1912. Encalhou no Recife Teremba, Nova Caledônia, em 13 de julho de 1922."}, {"n": "SS Ayrfield", "c": "Oceania", "lng": 151.0767, "lat": -33.8332, "d": "Navio carvoeiro a vapor construído em 1911. Abandonado em Homebush Bay, Sydney, Austrália, em 1972 e hoje famoso pela floresta de mangue que cresce dentro de seu casco."}, {"n": "S.S. Maheno", "c": "Oceania", "lng": 153.2385, "lat": -25.2671, "d": "Transatlântico construído em 1905. Arremessado à praia na Ilha Fraser, Austrália, por um ciclone em 9 de julho de 1935."}, {"n": "Tangalooma Wrecks", "c": "Oceania", "lng": 153.3683, "lat": -27.1641, "d": "Conjunto de 15 embarcações afundadas propositalmente na costa de Moreton Island, Austrália, entre 1963 e 1984 para formar um quebra-mar."}, {"n": "HMVS Cerberus", "c": "Oceania", "lng": 145.0079, "lat": -37.9673, "d": "Navio de guerra monitor construído em 1867. Afundado como quebra-mar em Half Moon Bay, Melbourne, Austrália, em 1926."}, {"n": "SS Marloo", "c": "Oceania", "lng": 153.3128, "lat": -24.9524, "d": "Navio a vapor de carga e passageiros construído em 1891. Encalhado na Ilha Fraser, Austrália, em 27 de setembro de 1914."}];
+
+  const cacheFotos = new Map();
+  async function buscarFotoNavio(nome) {
+    if (cacheFotos.has(nome)) return cacheFotos.get(nome);
+    const limpo = nome.replace(/^(SS|MV|SV|HMS|USS|HMCS|HMAS|HMNZS|MFV|FLK|MS|PSS|TSS|HMVS|BRP|S\.S\.)\s+/i, "").split("(")[0].split("/")[0].trim();
+    try {
+      const wiki = "https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&prop=pageimages&piprop=thumbnail&pithumbsize=500&generator=search&gsrlimit=1&gsrsearch=" + encodeURIComponent(limpo + " ship");
+      const resp = await fetch(wiki);
+      const json = await resp.json();
+      const paginas = json.query?.pages;
+      if (paginas) {
+        const primeira = Object.values(paginas)[0];
+        if (primeira?.thumbnail?.source) {
+          cacheFotos.set(nome, primeira.thumbnail.source);
+          return primeira.thumbnail.source;
+        }
+      }
+    } catch (e) {}
+    cacheFotos.set(nome, "");
+    return "";
+  }
+
+  const map = new maplibregl.Map({
+    container: 'map',
+    center: [-35, -10],
+    zoom: 2.1,
+    maxZoom: 16,
+    style: {
+      version: 8,
+      sources: {
+        satelite: {
+          type: 'raster',
+          tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+          tileSize: 256,
+          maxzoom: 17
+        }
+      },
+      layers: [
+        { id: 'camada-satelite', type: 'raster', source: 'satelite' }
+      ]
+    }
+  });
+
+  const elZoomAtual = document.getElementById('zoom-atual');
+  const inputMaxZoom = document.getElementById('input-max-zoom');
+
+  // Escala dinâmica do tamanho e transparência das bolinhas de acordo com o zoom
+  function atualizarEstiloPorZoom() {
+    const z = map.getZoom();
+    const maxZ = parseFloat(inputMaxZoom.value) || 16;
+    elZoomAtual.textContent = z.toFixed(1);
+
+    // Tamanho cresce suavemente: ~8px no zoom 2 até ~26px perto do zoom 14
+    const tam = Math.max(7, Math.min(26, 5 + z * 1.4));
+    const borda = z < 4 ? 1.5 : 2.5;
+
+    // Fica transparente nos últimos 2 níveis antes do zoom máximo para não cobrir o casco
+    let opacidade = 1;
+    if (z >= maxZ - 0.5) {
+      opacidade = 0.08; // Quase invisível no zoom máximo, mas ainda clicável
+    } else if (z >= maxZ - 2.0) {
+      // Transição suave entre 1.0 e 0.08
+      const progresso = (z - (maxZ - 2.0)) / 1.5;
+      opacidade = Math.max(0.08, 1 - progresso * 0.92);
+    }
+
+    document.documentElement.style.setProperty('--tam', tam.toFixed(1) + 'px');
+    document.documentElement.style.setProperty('--borda', borda + 'px');
+    document.documentElement.style.setProperty('--opacidade', opacidade.toFixed(2));
+  }
+
+  map.on('zoom', atualizarEstiloPorZoom);
+
+  inputMaxZoom.addEventListener('change', () => {
+    const novoMax = parseFloat(inputMaxZoom.value) || 16;
+    map.setMaxZoom(novoMax);
+    if (map.getZoom() > novoMax) {
+      map.zoomTo(novoMax);
+    }
+    atualizarEstiloPorZoom();
+  });
+
+  window.voarParaCasco = function(lng, lat) {
+    const zoomAlvo = parseFloat(inputMaxZoom.value) || 16;
+    map.flyTo({ center: [lng, lat], zoom: zoomAlvo, pitch: 45 });
+  };
+
+  let popupAtual = null;
+  let marcadoresAtivos = [];
+
+  function estaNaFaceVisivel(lng, lat) {
+    if (map.getZoom() >= 5.5) return true;
+    const centro = map.getCenter();
+    const toRad = Math.PI / 180;
+    const lat1 = centro.lat * toRad;
+    const lat2 = lat * toRad;
+    const dLng = (lng - centro.lng) * toRad;
+    const cosAngulo = Math.sin(lat1) * Math.sin(lat2) + Math.cos(lat1) * Math.cos(lat2) * Math.cos(dLng);
+    return cosAngulo > 0.08;
+  }
+
+  function atualizarVisibilidadeMarcadores() {
+    marcadoresAtivos.forEach(item => {
+      const visivel = estaNaFaceVisivel(item.navio.lng, item.navio.lat);
+      item.el.style.display = visivel ? 'block' : 'none';
+    });
+  }
+
+  async function abrirBalaoNavio(navio) {
+    if (popupAtual) popupAtual.remove();
+
+    const zoomAlvo = parseFloat(inputMaxZoom.value) || 16;
+
+    popupAtual = new maplibregl.Popup({ offset: 14, closeOnClick: true })
+      .setLngLat([navio.lng, navio.lat])
+      .setHTML(`
+        <div class="popup-header">
+          <div class="popup-continente">${navio.c}</div>
+          <h3 class="popup-titulo">${navio.n}</h3>
+        </div>
+        <div class="badge-carregando">⏳ Buscando foto histórica do navio...</div>
+        <div class="popup-texto">${navio.d}</div>
+      `)
+      .addTo(map);
+
+    const fotoUrl = await buscarFotoNavio(navio.n);
+    const imgHtml = fotoUrl ? `<img class="popup-img" src="${fotoUrl}" alt="${navio.n}" onerror="this.style.display='none'" />` : "";
+
+    if (popupAtual && popupAtual.isOpen()) {
+      popupAtual.setHTML(`
+        <div class="popup-header">
+          <div class="popup-continente">${navio.c}</div>
+          <h3 class="popup-titulo">${navio.n}</h3>
+        </div>
+        ${imgHtml}
+        <div class="popup-texto">${navio.d}</div>
+        <button class="btn-zoom" onclick="voarParaCasco(${navio.lng}, ${navio.lat})">🔍 Ver casco de perto (Zoom ${zoomAlvo})</button>
+      `);
+    }
+  }
+
+  function renderizarMarcadoresELista(lista) {
+    marcadoresAtivos.forEach(item => item.marker.remove());
+    marcadoresAtivos = [];
+
+    const containerLista = document.getElementById('lista-navios');
+    containerLista.innerHTML = "";
+
+    lista.forEach(navio => {
+      const el = document.createElement('div');
+      el.className = 'marcador-navio';
+      el.title = navio.n;
+
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        abrirBalaoNavio(navio);
+      });
+
+      const marker = new maplibregl.Marker({ element: el })
+        .setLngLat([navio.lng, navio.lat])
+        .addTo(map);
+
+      marcadoresAtivos.push({ marker, el, navio });
+
+      const item = document.createElement('div');
+      item.className = 'item-navio';
+      item.innerHTML = `<strong>${navio.n}</strong><span>${navio.c}</span>`;
+      item.addEventListener('click', () => {
+        map.flyTo({ center: [navio.lng, navio.lat], zoom: 6 });
+        abrirBalaoNavio(navio);
+      });
+      containerLista.appendChild(item);
+    });
+
+    atualizarVisibilidadeMarcadores();
+    atualizarEstiloPorZoom();
+  }
+
+  map.on('style.load', () => {
+    map.setProjection({ type: 'globe' });
+    renderizarMarcadoresELista(NAVIOS);
+  });
+
+  map.on('move', atualizarVisibilidadeMarcadores);
+
+  function filtrar() {
+    const termo = document.getElementById('busca-navio').value.toLowerCase();
+    const regiao = document.getElementById('filtro-regiao').value;
+
+    const filtrados = NAVIOS.filter(navio => {
+      const okNome = navio.n.toLowerCase().includes(termo);
+      const okRegiao = regiao === "Todos" || navio.c === regiao;
+      return okNome && okRegiao;
+    });
+
+    renderizarMarcadoresELista(filtrados);
+
+    if (filtrados.length === 1) {
+      map.flyTo({ center: [filtrados[0].lng, filtrados[0].lat], zoom: 8 });
+      abrirBalaoNavio(filtrados[0]);
+    }
+  }
+
+  document.getElementById('busca-navio').addEventListener('input', filtrar);
+  document.getElementById('filtro-regiao').addEventListener('change', filtrar);
+</script>
+</body>
+</html>
